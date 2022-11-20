@@ -6,6 +6,15 @@ It uses the HID-Project library and so will only work with Arduino models which 
 
 If you don't want to ruin your controller's cable/plug, simply buy a cheap extension cable and cut it open to connect the pins to your Arduino.
 
+## Note
+
+Modified
+
+* Works with arduino-cli
+* Adapte for `LilyPadUSB`. 
+  * SDA - PIN 2
+  * SCL - PIN 3
+
 ## License
 
 Licensed under the MIT license. See the LICENSE file for full text.
