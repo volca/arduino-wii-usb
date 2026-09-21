@@ -18,7 +18,7 @@
 #define CLASSIC_CONTROLLER 2
 #define CLASSIC_CONTROLLER_PRO 3
 
-//#define DEBUG
+#define DEBUG
 
 #define HIDDESC_MACRO(REPORT_ID) \
     0x05, 0x01,               /* USAGE_PAGE (Generic Desktop) */ \
