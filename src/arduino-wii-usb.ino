@@ -1,20 +1,11 @@
-//Uno: SDA = A4, SCL = A5
-//Pro Micro: SDA = D2, SCL = D3
-
-//================================================================================
-//================================================================================
-//  Joystick (Gamepad)
-
+//Pro Micro(32U4): SDA = D2, SCL = D3
 #include "HID.h"
-
 #if ARDUINO < 10606
 #error The Joystick2 library requires Arduino IDE 1.6.6 or greater. Please update your IDE.
 #endif
-
 #if !defined(USBCON)
 #error The Joystick2 library can only be used with a USB MCU (e.g. Arduino Leonardo, Arduino Micro, etc.).
 #endif
-
 #if !defined(_USING_HID)
 #error "Using legacy HID core (non pluggable)"
 #endif
@@ -30,7 +21,6 @@
 //#define DEBUG
 
 #define HIDDESC_MACRO(REPORT_ID) \
-    /* Joystick # */ \
     0x05, 0x01,               /* USAGE_PAGE (Generic Desktop) */ \
     0x09, 0x04,               /* USAGE (Joystick) */ \
     0xa1, 0x01,               /* COLLECTION (Application) */ \
@@ -47,7 +37,7 @@
     0x75, 0x01,               /*   REPORT_SIZE (1) */ \
     0x95, 0x01,               /*   REPORT_COUNT (1) */ \
     0x81, 0x03,               /*   INPUT (Cnst,Var,Abs) */ \
-    /* X and Y Axis */ \
+    /* X Y Rx Ry Rz Axis */ \
     0x05, 0x01,               /*   USAGE_PAGE (Generic Desktop) */ \
     0x09, 0x01,               /*   USAGE (Pointer) */ \
     0xA1, 0x00,               /*   COLLECTION (Physical) */ \
@@ -64,34 +54,27 @@
     0xc0,                     /*   END_COLLECTION */ \
     0xc0                      /* END_COLLECTION */
 
-
 static const uint8_t hidReportDescriptor[] PROGMEM = {
   HIDDESC_MACRO(JOYSTICK_REPORT_ID)
 };
 
 class Joystick_ {
-
 private:
   uint8_t joystickId;
   uint8_t reportId;
   uint8_t olddata[JOYSTICK_DATA_SIZE];
   uint8_t state[JOYSTICK_STATE_SIZE];
   uint8_t flag;
-  
+
 public:
   uint8_t data[JOYSTICK_DATA_SIZE];
-
   Joystick_(uint8_t initJoystickId, uint8_t initReportId) {
-    // Setup HID report structure
     static bool usbSetup = false;
-  
     if (!usbSetup) {
       static HIDSubDescriptor node(hidReportDescriptor, sizeof(hidReportDescriptor));
       HID().AppendDescriptor(&node);
       usbSetup = true;
     }
-    
-    // Initalize State
     joystickId = initJoystickId;
     reportId = initReportId;
     memcpy(olddata, data, JOYSTICK_DATA_SIZE);
@@ -106,13 +89,11 @@ public:
   }
 
   void updateState(uint8_t type) {
-    if (memcmp(olddata, data, JOYSTICK_DATA_SIZE)) {    
+    if (memcmp(olddata, data, JOYSTICK_DATA_SIZE)) {
       memcpy(olddata, data, JOYSTICK_DATA_SIZE);
       flag = 1;
     }
-
     if (type == NUNCHUCK) {
-      // http://wiibrew.org/wiki/Wiimote/Extension_Controllers/Nunchuck
       uint8_t SX = data[0];
       uint8_t SY = data[1];
       uint16_t AX = (data[2] << 2) | (data[5] >> 2 & B11);
@@ -120,21 +101,21 @@ public:
       uint16_t AZ = (data[4] << 2) | (data[5] >> 6 & B11);
       uint8_t BC = (~data[5] >> 1 & 1);
       uint8_t BZ = (~data[5] & 1);
-
       state[0] = (BZ << 1) | BC;
       state[1] = 0;
       state[2] = SX;
-      state[3] = ~SY;
+      state[3] = 255 - SY;
       state[4] = AX >> 2;
       state[5] = AY >> 2;
       state[6] = AZ >> 2;
     }
     if (type == CLASSIC_CONTROLLER || type == CLASSIC_CONTROLLER_PRO) {
-      // http://wiibrew.org/wiki/Wiimote/Extension_Controllers/Classic_Controller
-      uint8_t LX = (data[0] & 0x3f); //6bit
-      uint8_t LY = (data[1] & 0x3f); //6bit
-      uint8_t RX = ((data[0] & 0xc0) >> 3) + ((data[1] & 0xc0) >> 5) +  ((data[2] & 0x80) >> 7); //5bit
+      uint8_t LX = (data[0] & 0x3f); //6bit 0~63
+      uint8_t LY = (data[1] & 0x3f);
+      uint8_t RX = ((data[0] & 0xc0) >> 3) + ((data[1] & 0xc0) >> 5) +  ((data[2] & 0x80) >> 7); //5bit 0~31
       uint8_t RY = (data[2] & 0x1f); //5bit
+
+      //按键
       uint8_t BDU = ~data[5] & 1;
       uint8_t BDD = ~data[4] >> 6 & 1;
       uint8_t BDL = ~data[5] >> 1 & 1;
@@ -150,57 +131,66 @@ public:
       uint8_t BRT = ~data[4] >> 1 & 1;
       uint8_t BZL = ~data[5] >> 7 & 1;
       uint8_t BZR = ~data[5] >> 2 & 1;
+
       uint8_t LT = ((data[2] & 0x60) >> 2) + ((data[3] & 0xe0) >> 5);
       uint8_t RT = (data[3] & 0x1f);
 
-      state[0] = (BZR << 7) | (BZL << 6) | (BRT << 5) | (BLT << 4) | (BY << 3) | (BX << 2) | (BB << 1) | BA;
-      state[1] = (Bstart << 6) | (BH << 5) | (Bselect << 4) | (BDR << 3) | (BDL << 2) | (BDD << 1) | BDU;
+      //【修正按键bit顺序，对齐HID 15按钮】
+      uint16_t btnBits = 0;
+      btnBits |= (BA << 0);
+      btnBits |= (BB << 1);
+      btnBits |= (BX << 2);
+      btnBits |= (BY << 3);
+      btnBits |= (BDU << 4);
+      btnBits |= (BDD << 5);
+      btnBits |= (BDL << 6);
+      btnBits |= (BDR << 7);
+      btnBits |= (Bselect << 8);
+      btnBits |= (BH << 9);
+      btnBits |= (Bstart << 10);
+      btnBits |= (BLT << 11);
+      btnBits |= (BRT << 12);
+      btnBits |= (BZL << 13);
+      btnBits |= (BZR << 14);
+      state[0] = btnBits & 0xFF;
+      state[1] = (btnBits >> 8) & 0xFF;
+
+      //摇杆缩放，把0~63映射到0~255；中心点≈127
       state[2] = LX << 2;
-      state[3] = ~(LY << 2);
+      state[3] = 255 - (LY << 2); // 替换~ 改用减法反转Y
       state[4] = RX << 3;
-      state[5] = ~(RY << 3);
+      state[5] = 255 - (RY << 3);
       state[6] = 127;
-    }    
+    }
   }
-  
+
   void sendState(uint8_t force = 0) {
     if (flag || force) {
-      // HID().SendReport(Report number, array of values in same order as HID descriptor, length)
       HID().SendReport(reportId, state, JOYSTICK_STATE_SIZE);
       flag = 0;
     }
   }
-
 };
-
-
 Joystick_ Joystick[1] =
 {
     Joystick_(0, JOYSTICK_REPORT_ID)
 };
 
-//================================================================================
-//================================================================================
-
+//==================== I2C Wii扩展 =====================
 #include <Wire.h>
-
 #define ADDRESS 0x52
-
-uint16_t type;
-
+uint8_t type;
 const uint8_t ident_nunchuck[] = { 0x00, 0x00, 0xA4, 0x20, 0x00, 0x00 };
 const uint8_t ident_classic_controller[] = { 0x00, 0x00, 0xA4, 0x20, 0x01, 0x01 };
-const uint8_t ident_classic_controller_pro[] = { 0x01, 0x00, 0xA4, 0x20, 0x00, 0x00 };
+const uint8_t ident_classic_controller_pro[] = { 0x01, 0x00, 0xA4, 0x20, 0xA4, 0x20 };
 
-
-void sendByte(uint8_t data, uint8_t location)  {  
+void sendByte(uint8_t data, uint8_t location)  {
   Wire.beginTransmission(ADDRESS);
   Wire.write(location);
-  Wire.write(data);  
+  Wire.write(data);
   Wire.endTransmission();
 }
-
-void sendByte(uint8_t data)  {  
+void sendByte(uint8_t data)  {
   Wire.beginTransmission(ADDRESS);
   Wire.write(data);
   Wire.endTransmission();
@@ -208,67 +198,51 @@ void sendByte(uint8_t data)  {
 
 uint8_t initExtension() {
   uint8_t buf[6];
-  uint8_t type = CLASSIC_CONTROLLER; // default type
+  uint8_t devType = CLASSIC_CONTROLLER;
   sendByte(0x55, 0xF0);
+  delayMicroseconds(100);
   sendByte(0x00, 0xFB);
+  delayMicroseconds(100);
   sendByte(0xFA);
-  delayMicroseconds(200);
+  delayMicroseconds(300);
   Wire.requestFrom(ADDRESS, 6);
-  uint8_t i = 0;
-  while(Wire.available()) {
-    buf[i] = Wire.read();
-    i++;
-    if (i >= 6) break;
-  }
-  if (memcmp(buf, ident_nunchuck, 6) == 0) type = NUNCHUCK;
-  if (memcmp(buf, ident_classic_controller, 6) == 0) type = CLASSIC_CONTROLLER;
-  if (memcmp(buf, ident_classic_controller_pro, 6) == 0) type = CLASSIC_CONTROLLER_PRO;
-  return type;
+  uint8_t i=0;
+  while(Wire.available() && i<6) buf[i++]=Wire.read();
+  if(memcmp(buf, ident_nunchuck,6)==0) devType=NUNCHUCK;
+  if(memcmp(buf, ident_classic_controller,6)==0) devType=CLASSIC_CONTROLLER;
+  if(memcmp(buf, ident_classic_controller_pro,6)==0) devType=CLASSIC_CONTROLLER_PRO;
+  return devType;
 }
 
 void setup() {
   Wire.begin();
+  Wire.setClock(400000); //400kHz I2C fast mode
   type = initExtension();
-
   #ifdef DEBUG
   Serial.begin(115200);
   #endif
-
 }
 
 void loop() {
-
-  #ifdef DEBUG
-  unsigned long t = micros();
-  #endif
-
   sendByte(0x00);
-  delayMicroseconds(200);
-  Wire.requestFrom(ADDRESS, 6); //request data from wii nunchuck
-  uint8_t i = 0;
-  while(Wire.available()) {
-    Joystick[0].data[i] = Wire.read();
-    i++;
-    if (i >= JOYSTICK_DATA_SIZE) break;
+  delayMicroseconds(250);
+  Wire.requestFrom(ADDRESS, 6);
+  uint8_t readCnt = 0;
+  while(Wire.available() && readCnt < JOYSTICK_DATA_SIZE) {
+    Joystick[0].data[readCnt++] = Wire.read();
   }
 
-  //detect if init is needed
-  if (i < JOYSTICK_DATA_SIZE) {
-    delay(10);
+  if(readCnt != JOYSTICK_DATA_SIZE) {
+    delay(15);
     type = initExtension();
     #ifdef DEBUG
-    Serial.println("Init!");
+    Serial.println("REINIT");
     #endif
-    delay(10);
   }
-  
-  #ifdef DEBUG
-  Serial.println(micros()-t);
-  #endif
 
   #ifdef DEBUG
   for (uint8_t i = 0; i < JOYSTICK_DATA_SIZE; i++) {
-    Serial.print(data[i], HEX);
+    Serial.print(Joystick[0].data[i], HEX);
     Serial.print(" ");
   }
   Serial.println();
@@ -276,8 +250,4 @@ void loop() {
 
   Joystick[0].updateState(type);
   Joystick[0].sendState();
-  #ifdef DEBUG
-  delay(100);
-  #endif
-  delayMicroseconds(500);
 }
