@@ -1,196 +1,61 @@
-//Pro Micro(32U4): SDA = D2, SCL = D3
-#include "HID.h"
-#if ARDUINO < 10606
-#error The Joystick2 library requires Arduino IDE 1.6.6 or greater. Please update your IDE.
-#endif
-#if !defined(USBCON)
-#error The Joystick2 library can only be used with a USB MCU (e.g. Arduino Leonardo, Arduino Micro, etc.).
-#endif
-#if !defined(_USING_HID)
-#error "Using legacy HID core (non pluggable)"
-#endif
+// Pro Micro(32U4): SDA = D2, SCL = D3
+// Wii Classic Controller -> Keyboard (WASD 方向键)
+#include <Keyboard.h>
+#include <Wire.h>
 
-#define JOYSTICK_REPORT_ID  0x04
-#define JOYSTICK_STATE_SIZE 7
-#define JOYSTICK_DATA_SIZE 6
+#define ADDRESS 0x52
 
 #define NUNCHUCK 1
 #define CLASSIC_CONTROLLER 2
 #define CLASSIC_CONTROLLER_PRO 3
 
-#define DEBUG
+// ==================== 按键映射配置 ====================
+// 方向键（左摇杆）
+#define KEY_UP      'w'
+#define KEY_DOWN    's'
+#define KEY_LEFT    'a'
+#define KEY_RIGHT   'd'
 
-#define HIDDESC_MACRO(REPORT_ID) \
-    0x05, 0x01,               /* USAGE_PAGE (Generic Desktop) */ \
-    0x09, 0x04,               /* USAGE (Joystick) */ \
-    0xa1, 0x01,               /* COLLECTION (Application) */ \
-    0x85, REPORT_ID,          /* REPORT_ID */ \
-    /* 15 Buttons */ \
-    0x05, 0x09,               /*   USAGE_PAGE (Button) */ \
-    0x19, 0x01,               /*   USAGE_MINIMUM (Button 1) */ \
-    0x29, 0x0F,               /*   USAGE_MAXIMUM (Button 15) */ \
-    0x15, 0x00,               /*   LOGICAL_MINIMUM (0) */ \
-    0x25, 0x01,               /*   LOGICAL_MAXIMUM (1) */ \
-    0x75, 0x01,               /*   REPORT_SIZE (1) */ \
-    0x95, 0x0F,               /*   REPORT_COUNT (15) */ \
-    0x81, 0x02,               /*   INPUT (Data,Var,Abs) */ \
-    0x75, 0x01,               /*   REPORT_SIZE (1) */ \
-    0x95, 0x01,               /*   REPORT_COUNT (1) */ \
-    0x81, 0x03,               /*   INPUT (Cnst,Var,Abs) */ \
-    /* X Y Rx Ry Rz Axis */ \
-    0x05, 0x01,               /*   USAGE_PAGE (Generic Desktop) */ \
-    0x09, 0x01,               /*   USAGE (Pointer) */ \
-    0xA1, 0x00,               /*   COLLECTION (Physical) */ \
-    0x09, 0x30,               /*     USAGE (x) */ \
-    0x09, 0x31,               /*     USAGE (y) */ \
-    0x09, 0x33,               /*     USAGE (Rx) */ \
-    0x09, 0x34,               /*     USAGE (Ry) */ \
-    0x09, 0x35,               /*     USAGE (Rz) */ \
-    0x15, 0x00,               /*     LOGICAL_MINIMUM (0) */ \
-    0x26, 0xff, 0x00,         /*     LOGICAL_MAXIMUM (255) */ \
-    0x75, 0x08,               /*     REPORT_SIZE (8) */ \
-    0x95, 0x05,               /*     REPORT_COUNT (5) */ \
-    0x81, 0x02,               /*     INPUT (Data,Var,Abs) */ \
-    0xc0,                     /*   END_COLLECTION */ \
-    0xc0                      /* END_COLLECTION */
+// 右摇杆方向（可选，用方向键或别的键）
+#define KEY_RUP     KEY_UP_ALT
+#define KEY_RDOWN   KEY_DOWN_ALT
+#define KEY_RLEFT   KEY_LEFT_ALT
+#define KEY_RRIGHT  KEY_RIGHT_ALT
 
-static const uint8_t hidReportDescriptor[] PROGMEM = {
-  HIDDESC_MACRO(JOYSTICK_REPORT_ID)
-};
+// 功能键
+#define KEY_A       'j'   // A 按钮
+#define KEY_B       'k'   // B 按钮
+#define KEY_X       'u'   // X 按钮
+#define KEY_Y       'i'   // Y 按钮
+#define KEY_L       'q'   // L 肩键
+#define KEY_R       'e'   // R 肩键
+#define KEY_ZL      '1'   // ZL
+#define KEY_ZR      '2'   // ZR
+#define KEY_START   ' '   // Start = 空格
+#define KEY_SELECT  KEY_ESC // Select = ESC
+#define KEY_HOME    'h'   // Home
 
-class Joystick_ {
-private:
-  uint8_t joystickId;
-  uint8_t reportId;
-  uint8_t olddata[JOYSTICK_DATA_SIZE];
-  uint8_t state[JOYSTICK_STATE_SIZE];
-  uint8_t flag;
+// ====================================================
 
-public:
-  uint8_t data[JOYSTICK_DATA_SIZE];
-  Joystick_(uint8_t initJoystickId, uint8_t initReportId) {
-    static bool usbSetup = false;
-    if (!usbSetup) {
-      static HIDSubDescriptor node(hidReportDescriptor, sizeof(hidReportDescriptor));
-      HID().AppendDescriptor(&node);
-      usbSetup = true;
-    }
-    joystickId = initJoystickId;
-    reportId = initReportId;
-    memcpy(olddata, data, JOYSTICK_DATA_SIZE);
-    state[0] = 0;
-    state[1] = 0;
-    state[2] = 127;
-    state[3] = 127;
-    state[4] = 127;
-    state[5] = 127;
-    state[6] = 127;
-    sendState(1);
-  }
-
-  void updateState(uint8_t type) {
-    if (memcmp(olddata, data, JOYSTICK_DATA_SIZE)) {
-      memcpy(olddata, data, JOYSTICK_DATA_SIZE);
-      flag = 1;
-    }
-    if (type == NUNCHUCK) {
-      uint8_t SX = data[0];
-      uint8_t SY = data[1];
-      uint16_t AX = (data[2] << 2) | (data[5] >> 2 & B11);
-      uint16_t AY = (data[3] << 2) | (data[5] >> 4 & B11);
-      uint16_t AZ = (data[4] << 2) | (data[5] >> 6 & B11);
-      uint8_t BC = (~data[5] >> 1 & 1);
-      uint8_t BZ = (~data[5] & 1);
-      state[0] = (BZ << 1) | BC;
-      state[1] = 0;
-      state[2] = SX;
-      state[3] = 255 - SY;
-      state[4] = AX >> 2;
-      state[5] = AY >> 2;
-      state[6] = AZ >> 2;
-    }
-    if (type == CLASSIC_CONTROLLER || type == CLASSIC_CONTROLLER_PRO) {
-      uint8_t LX = (data[0] & 0x3f); //6bit 0~63
-      uint8_t LY = (data[1] & 0x3f);
-      uint8_t RX = ((data[0] & 0xc0) >> 3) + ((data[1] & 0xc0) >> 5) +  ((data[2] & 0x80) >> 7); //5bit 0~31
-      uint8_t RY = (data[2] & 0x1f); //5bit
-
-      //按键
-      uint8_t BDU = ~data[5] & 1;
-      uint8_t BDD = ~data[4] >> 6 & 1;
-      uint8_t BDL = ~data[5] >> 1 & 1;
-      uint8_t BDR = ~data[4] >> 7 & 1;
-      uint8_t Bselect = ~data[4] >> 4 & 1;
-      uint8_t BH = ~data[4] >> 3 & 1;
-      uint8_t Bstart = ~data[4] >> 2 & 1;
-      uint8_t BA = ~data[5] >> 4 & 1;
-      uint8_t BB = ~data[5] >> 6 & 1;
-      uint8_t BX = ~data[5] >> 3 & 1;
-      uint8_t BY = ~data[5] >> 5 & 1;
-      uint8_t BLT = ~data[4] >> 5 & 1;
-      uint8_t BRT = ~data[4] >> 1 & 1;
-      uint8_t BZL = ~data[5] >> 7 & 1;
-      uint8_t BZR = ~data[5] >> 2 & 1;
-
-      uint8_t LT = ((data[2] & 0x60) >> 2) + ((data[3] & 0xe0) >> 5);
-      uint8_t RT = (data[3] & 0x1f);
-
-      //【修正按键bit顺序，对齐HID 15按钮】
-      uint16_t btnBits = 0;
-      btnBits |= (BA << 0);
-      btnBits |= (BB << 1);
-      btnBits |= (BX << 2);
-      btnBits |= (BY << 3);
-      btnBits |= (BDU << 4);
-      btnBits |= (BDD << 5);
-      btnBits |= (BDL << 6);
-      btnBits |= (BDR << 7);
-      btnBits |= (Bselect << 8);
-      btnBits |= (BH << 9);
-      btnBits |= (Bstart << 10);
-      btnBits |= (BLT << 11);
-      btnBits |= (BRT << 12);
-      btnBits |= (BZL << 13);
-      btnBits |= (BZR << 14);
-      state[0] = btnBits & 0xFF;
-      state[1] = (btnBits >> 8) & 0xFF;
-
-      //摇杆缩放，把0~63映射到0~255；中心点≈127
-      state[2] = LX << 2;
-      state[3] = 255 - (LY << 2); // 替换~ 改用减法反转Y
-      state[4] = RX << 3;
-      state[5] = 255 - (RY << 3);
-      state[6] = 127;
-    }
-  }
-
-  void sendState(uint8_t force = 0) {
-    if (flag || force) {
-      HID().SendReport(reportId, state, JOYSTICK_STATE_SIZE);
-      flag = 0;
-    }
-  }
-};
-Joystick_ Joystick[1] =
-{
-    Joystick_(0, JOYSTICK_REPORT_ID)
-};
-
-//==================== I2C Wii扩展 =====================
-#include <Wire.h>
-#define ADDRESS 0x52
 uint8_t type;
+uint8_t data[6];
+uint8_t oldData[6];
+
 const uint8_t ident_nunchuck[] = { 0x00, 0x00, 0xA4, 0x20, 0x00, 0x00 };
 const uint8_t ident_classic_controller[] = { 0x00, 0x00, 0xA4, 0x20, 0x01, 0x01 };
 const uint8_t ident_classic_controller_pro[] = { 0x01, 0x00, 0xA4, 0x20, 0xA4, 0x20 };
 
-void sendByte(uint8_t data, uint8_t location)  {
+// 记录上一次的按键状态，用于边沿检测
+uint8_t lastBtnState = 0;
+
+void sendByte(uint8_t data, uint8_t location) {
   Wire.beginTransmission(ADDRESS);
   Wire.write(location);
   Wire.write(data);
   Wire.endTransmission();
 }
-void sendByte(uint8_t data)  {
+
+void sendByte(uint8_t data) {
   Wire.beginTransmission(ADDRESS);
   Wire.write(data);
   Wire.endTransmission();
@@ -206,21 +71,141 @@ uint8_t initExtension() {
   sendByte(0xFA);
   delayMicroseconds(300);
   Wire.requestFrom(ADDRESS, 6);
-  uint8_t i=0;
-  while(Wire.available() && i<6) buf[i++]=Wire.read();
-  if(memcmp(buf, ident_nunchuck,6)==0) devType=NUNCHUCK;
-  if(memcmp(buf, ident_classic_controller,6)==0) devType=CLASSIC_CONTROLLER;
-  if(memcmp(buf, ident_classic_controller_pro,6)==0) devType=CLASSIC_CONTROLLER_PRO;
+  uint8_t i = 0;
+  while (Wire.available() && i < 6) buf[i++] = Wire.read();
+  if (memcmp(buf, ident_nunchuck, 6) == 0) devType = NUNCHUCK;
+  if (memcmp(buf, ident_classic_controller, 6) == 0) devType = CLASSIC_CONTROLLER;
+  if (memcmp(buf, ident_classic_controller_pro, 6) == 0) devType = CLASSIC_CONTROLLER_PRO;
   return devType;
+}
+
+// 根据按键状态按下或释放键盘按键
+void setKey(uint8_t current, uint8_t last, char key) {
+  uint8_t curBit = current & 0x01;
+  uint8_t lastBit = last & 0x01;
+  if (curBit && !lastBit) {
+    Keyboard.press(key);
+  } else if (!curBit && lastBit) {
+    Keyboard.release(key);
+  }
+}
+
+void processClassicController() {
+  uint8_t LX = (data[0] & 0x3f); // 6bit 0~63
+  uint8_t LY = (data[1] & 0x3f);
+  uint8_t RX = ((data[0] & 0xc0) >> 3) + ((data[1] & 0xc0) >> 5) + ((data[2] & 0x80) >> 7); // 5bit 0~31
+  uint8_t RY = (data[2] & 0x1f);
+
+  // 按键（注意取反，Wii 数据是低有效）
+  uint8_t BDU = ~data[5] & 1;
+  uint8_t BDD = ~data[4] >> 6 & 1;
+  uint8_t BDL = ~data[5] >> 1 & 1;
+  uint8_t BDR = ~data[4] >> 7 & 1;
+  uint8_t Bselect = ~data[4] >> 4 & 1;
+  uint8_t BH = ~data[4] >> 3 & 1;
+  uint8_t Bstart = ~data[4] >> 2 & 1;
+  uint8_t BA = ~data[5] >> 4 & 1;
+  uint8_t BB = ~data[5] >> 6 & 1;
+  uint8_t BX = ~data[5] >> 3 & 1;
+  uint8_t BY = ~data[5] >> 5 & 1;
+  uint8_t BLT = ~data[4] >> 5 & 1;
+  uint8_t BRT = ~data[4] >> 1 & 1;
+  uint8_t BZL = ~data[5] >> 7 & 1;
+  uint8_t BZR = ~data[5] >> 2 & 1;
+
+  // ========== 方向 -> WASD（左摇杆 + 十字键，两者任一生效）==========
+  // 死区设置，中心约 31~32
+  const uint8_t DEADZONE = 8;
+
+  // 注意：手柄原始 Y 值向上推时变大，所以大值才是"上"
+  bool dirUp    = (LY > 31 + DEADZONE) || BDU;
+  bool dirDown  = (LY < 31 - DEADZONE) || BDD;
+  bool dirLeft  = (LX < 31 - DEADZONE) || BDL;
+  bool dirRight = (LX > 31 + DEADZONE) || BDR;
+
+  // 统一在最后按下/释放，避免摇杆和十字键互相覆盖
+  if (dirUp)    Keyboard.press(KEY_UP);    else Keyboard.release(KEY_UP);
+  if (dirDown)  Keyboard.press(KEY_DOWN);  else Keyboard.release(KEY_DOWN);
+  if (dirLeft)  Keyboard.press(KEY_LEFT);  else Keyboard.release(KEY_LEFT);
+  if (dirRight) Keyboard.press(KEY_RIGHT); else Keyboard.release(KEY_RIGHT);
+
+  // ========== 其他按键 ==========
+  uint8_t btnNow = 0;
+  btnNow |= (BA << 0);
+  btnNow |= (BB << 1);
+  btnNow |= (BX << 2);
+  btnNow |= (BY << 3);
+  btnNow |= (BLT << 4);
+  btnNow |= (BRT << 5);
+  btnNow |= (BZL << 6);
+  btnNow |= (BZR << 7);
+
+  setKey(BA,  lastBtnState & (1 << 0), KEY_A);
+  setKey(BB,  lastBtnState & (1 << 1), KEY_B);
+  setKey(BX,  lastBtnState & (1 << 2), KEY_X);
+  setKey(BY,  lastBtnState & (1 << 3), KEY_Y);
+  setKey(BLT, lastBtnState & (1 << 4), KEY_L);
+  setKey(BRT, lastBtnState & (1 << 5), KEY_R);
+  setKey(BZL, lastBtnState & (1 << 6), KEY_ZL);
+  setKey(BZR, lastBtnState & (1 << 7), KEY_ZR);
+
+  // Start / Select / Home 单独处理
+  static uint8_t lastStart = 0, lastSelect = 0, lastHome = 0;
+  if (Bstart && !lastStart) Keyboard.press(KEY_START);
+  if (!Bstart && lastStart) Keyboard.release(KEY_START);
+  lastStart = Bstart;
+
+  if (Bselect && !lastSelect) Keyboard.press(KEY_SELECT);
+  if (!Bselect && lastSelect) Keyboard.release(KEY_SELECT);
+  lastSelect = Bselect;
+
+  if (BH && !lastHome) Keyboard.press(KEY_HOME);
+  if (!BH && lastHome) Keyboard.release(KEY_HOME);
+  lastHome = BH;
+
+  lastBtnState = btnNow;
+}
+
+void processNunchuck() {
+  uint8_t SX = data[0];
+  uint8_t SY = data[1];
+  uint8_t BC = (~data[5] >> 1 & 1);
+  uint8_t BZ = (~data[5] & 1);
+
+  const uint8_t DEADZONE = 20;
+
+  if (SY < 127 - DEADZONE) {
+    Keyboard.press(KEY_UP); Keyboard.release(KEY_DOWN);
+  } else if (SY > 127 + DEADZONE) {
+    Keyboard.press(KEY_DOWN); Keyboard.release(KEY_UP);
+  } else {
+    Keyboard.release(KEY_UP); Keyboard.release(KEY_DOWN);
+  }
+
+  if (SX < 127 - DEADZONE) {
+    Keyboard.press(KEY_LEFT); Keyboard.release(KEY_RIGHT);
+  } else if (SX > 127 + DEADZONE) {
+    Keyboard.press(KEY_RIGHT); Keyboard.release(KEY_LEFT);
+  } else {
+    Keyboard.release(KEY_LEFT); Keyboard.release(KEY_RIGHT);
+  }
+
+  static uint8_t lastC = 0, lastZ = 0;
+  if (BC && !lastC) Keyboard.press(KEY_A);
+  if (!BC && lastC) Keyboard.release(KEY_A);
+  lastC = BC;
+
+  if (BZ && !lastZ) Keyboard.press(KEY_B);
+  if (!BZ && lastZ) Keyboard.release(KEY_B);
+  lastZ = BZ;
 }
 
 void setup() {
   Wire.begin();
-  Wire.setClock(400000); //400kHz I2C fast mode
+  Wire.setClock(400000);
   type = initExtension();
-  #ifdef DEBUG
-  Serial.begin(115200);
-  #endif
+  Keyboard.begin();
+  delay(1000); // 等 USB 枚举完成
 }
 
 void loop() {
@@ -228,26 +213,21 @@ void loop() {
   delayMicroseconds(250);
   Wire.requestFrom(ADDRESS, 6);
   uint8_t readCnt = 0;
-  while(Wire.available() && readCnt < JOYSTICK_DATA_SIZE) {
-    Joystick[0].data[readCnt++] = Wire.read();
+  while (Wire.available() && readCnt < 6) {
+    data[readCnt++] = Wire.read();
   }
 
-  if(readCnt != JOYSTICK_DATA_SIZE) {
+  if (readCnt != 6) {
     delay(15);
     type = initExtension();
-    #ifdef DEBUG
-    Serial.println("REINIT");
-    #endif
+    return;
   }
 
-  #ifdef DEBUG
-  for (uint8_t i = 0; i < JOYSTICK_DATA_SIZE; i++) {
-    Serial.print(Joystick[0].data[i], HEX);
-    Serial.print(" ");
+  if (type == CLASSIC_CONTROLLER || type == CLASSIC_CONTROLLER_PRO) {
+    processClassicController();
+  } else if (type == NUNCHUCK) {
+    processNunchuck();
   }
-  Serial.println();
-  #endif
 
-  Joystick[0].updateState(type);
-  Joystick[0].sendState();
+  delay(10); // 控制刷新率约 100Hz
 }
