@@ -12,7 +12,7 @@
 
 // 调试开关：通过串口打印原始 6 字节（打开 pio device monitor 才输出）
 // 解析核对完记得改回 0
-#define DEBUG_SERIAL 1
+#define DEBUG_SERIAL 0
 
 // ==================== 按键编号（Gamepad.press 的 b 从 1 开始） ====================
 #define BTN_A       1
