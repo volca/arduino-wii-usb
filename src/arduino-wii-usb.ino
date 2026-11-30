@@ -11,6 +11,9 @@
 #define CLASSIC_CONTROLLER 2
 #define CLASSIC_CONTROLLER_PRO 3
 
+// 调试开关：打印手柄原始帧和按键掩码，定位完改回 0
+#define DEBUG_SERIAL 0
+
 // ==================== 可配置键位 ====================
 // 注意：这里的名字不要用 KEY_xxx，Keyboard.h 里已经占用了（KEY_UP 是上箭头）
 #define MAP_SIZE 16
@@ -230,6 +233,7 @@ void showHelp() {
   Serial.println(F("show                     list keymap"));
   Serial.println(F("set <idx|action> <key>   e.g. set UP LEFTARROW / set 4 j"));
   Serial.println(F("reset                    restore defaults"));
+  Serial.println(F("tap <key>                5 taps, checks the HID layer alone"));
   Serial.println(F("key: one char, or SPACE ESC ENTER TAB BACKSPACE DELETE INSERT"));
   Serial.println(F("     HOME END PAGEUP PAGEDOWN UPARROW DOWNARROW LEFTARROW"));
   Serial.println(F("     RIGHTARROW SHIFT CTRL ALT GUI CAPSLOCK"));
@@ -300,6 +304,24 @@ void handleCommand(char *cmd) {
     Serial.print(F(" = "));
     printKey(code);
     Serial.println();
+    return;
+  }
+
+  if (equalsIgnoreCase(verb, "tap")) {
+    char *k = nextToken(&p);
+    uint8_t code;
+    if (!k || !parseKey(k, &code)) {
+      Serial.println(F("ERR bad key"));
+      return;
+    }
+    Serial.println(F("5 taps, switch focus to a text editor now"));
+    for (uint8_t n = 0; n < 5; n++) {
+      Keyboard.press(code);
+      delay(40);
+      Keyboard.release(code);
+      delay(560);
+    }
+    Serial.println(F("done"));
     return;
   }
 
@@ -383,14 +405,32 @@ void processClassicController() {
   btnNow |= (BZL << 6);
   btnNow |= (BZR << 7);
 
-  setKey(BA,  lastBtnState & (1 << 0), keymap[MAP_A]);
-  setKey(BB,  lastBtnState & (1 << 1), keymap[MAP_B]);
-  setKey(BX,  lastBtnState & (1 << 2), keymap[MAP_X]);
-  setKey(BY,  lastBtnState & (1 << 3), keymap[MAP_Y]);
-  setKey(BLT, lastBtnState & (1 << 4), keymap[MAP_L]);
-  setKey(BRT, lastBtnState & (1 << 5), keymap[MAP_R]);
-  setKey(BZL, lastBtnState & (1 << 6), keymap[MAP_ZL]);
-  setKey(BZR, lastBtnState & (1 << 7), keymap[MAP_ZR]);
+#if DEBUG_SERIAL
+  // 只在原始帧变化时打印，便于看按键按下/松开是否有来回
+  static uint8_t dbgPrev[6] = { 0, 0, 0, 0, 0, 0 };
+  if (memcmp(dbgPrev, data, 6) != 0) {
+    memcpy(dbgPrev, data, 6);
+    if (Serial && Serial.availableForWrite() >= 40) {
+      for (uint8_t i = 0; i < 6; i++) {
+        if (data[i] < 0x10) Serial.print('0');
+        Serial.print(data[i], HEX);
+        Serial.print(' ');
+      }
+      Serial.print(F("btn="));
+      Serial.println(btnNow, HEX);
+    }
+  }
+#endif
+
+  // 注意：这里必须把对应的位移到最低位，setKey 内部按 bit0 判断
+  setKey(BA,  (lastBtnState >> 0) & 1, keymap[MAP_A]);
+  setKey(BB,  (lastBtnState >> 1) & 1, keymap[MAP_B]);
+  setKey(BX,  (lastBtnState >> 2) & 1, keymap[MAP_X]);
+  setKey(BY,  (lastBtnState >> 3) & 1, keymap[MAP_Y]);
+  setKey(BLT, (lastBtnState >> 4) & 1, keymap[MAP_L]);
+  setKey(BRT, (lastBtnState >> 5) & 1, keymap[MAP_R]);
+  setKey(BZL, (lastBtnState >> 6) & 1, keymap[MAP_ZL]);
+  setKey(BZR, (lastBtnState >> 7) & 1, keymap[MAP_ZR]);
 
   // Start / Select / Home 单独处理
   if (Bstart && !lastStart) Keyboard.press(keymap[MAP_START]);
