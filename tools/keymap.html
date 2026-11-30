@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wii 手柄键位设置</title>
+<style>
+:root{--bg:#0f1116;--panel:#171a21;--panel2:#1e222b;--line:#2b3040;--text:#e8eaf0;--dim:#8891a5;--accent:#5b8cff;--ok:#3ecf8e;--warn:#e3b341;--bad:#ef5f5f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 15% -10%,#1a2233,#0f1116 65%);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,"PingFang SC",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:16px;margin:0;letter-spacing:.02em}
+h1 span{color:var(--dim);font-weight:400;font-size:12px;margin-left:10px}
+.right{display:flex;align-items:center;gap:10px}
+.pill{font-size:12px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+.pill.ok{color:#08130d;background:var(--ok);border-color:transparent}
+.pill.bad{color:#fff;background:var(--bad);border-color:transparent}
+button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);padding:7px 14px;border-radius:9px;cursor:pointer;transition:border-color .15s,background .15s}
+button:hover:not(:disabled){border-color:#3d4a66}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:transparent;color:#fff}
+button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+button.ghost{background:transparent}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;padding:20px 24px;align-items:start}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:560px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.slot{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;cursor:pointer;transition:.15s;min-height:86px;display:flex;flex-direction:column;justify-content:space-between}
+.slot:hover{border-color:#3d4a66}
+.slot.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(91,140,255,.18)}
+.slot .name{font-size:12px;color:var(--dim);letter-spacing:.06em}
+.slot .key{font-size:20px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:6px;word-break:break-all}
+.slot .idx{position:absolute;top:10px;right:12px;font-size:11px;color:#4a5266}
+.slot.cap{border-color:var(--warn);animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(227,179,65,.35)}50%{box-shadow:0 0 0 4px rgba(227,179,65,.08)}}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:12px;color:var(--dim);margin:0 0 10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase}
+.selname{font-size:18px;font-family:ui-monospace,Menlo,monospace}
+.hint{color:var(--dim);font-size:12px;margin:6px 0 0}
+.row{display:flex;gap:8px;margin-top:10px}
+.row>*{flex:1;min-width:0}
+select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 10px;width:100%}
+.capture{display:none;margin-top:10px;padding:10px;border:1px dashed var(--warn);border-radius:10px;color:var(--warn);font-size:13px}
+.capture.on{display:block}
+.log{padding:0 24px 28px}
+.logbar{display:flex;justify-content:space-between;align-items:center;color:var(--dim);font-size:12px;margin-bottom:6px;letter-spacing:.06em}
+pre#log{margin:0;height:170px;overflow:auto;background:#0b0d12;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#9aa4ba;white-space:pre-wrap;word-break:break-all}
+pre#log .ok{color:var(--ok)}
+pre#log .bad{color:var(--bad)}
+pre#log .warn{color:var(--warn)}
+pre#log .dim{color:#5d6577}
+.notice{margin:0 24px;padding:10px 14px;border:1px solid #4a3a12;background:rgba(227,179,65,.08);color:var(--warn);border-radius:10px;font-size:13px;display:none}
+.notice.on{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>Wii 手柄键位设置<span>Classic Controller to Keyboard</span></h1>
+  <div class="right">
+    <span id="status" class="pill">未连接</span>
+    <button id="btnConnect" class="primary">连接设备</button>
+    <button id="btnDisconnect" disabled>断开</button>
+  </div>
+</header>
+<div id="notice" class="notice"></div>
+<main>
+  <section id="grid" class="grid"></section>
+  <aside class="side">
+    <div class="card">
+      <h2>当前选择</h2>
+      <div id="selName" class="selname">未选择</div>
+      <p id="selTip" class="hint">点击左侧任意一格开始设置</p>
+      <div id="captureBox" class="capture">
+        <div>按下 Mac 键盘上的一个键…</div>
+        <div class="row"><button id="btnCancel" class="ghost">取消</button></div>
+      </div>
+      <div class="row">
+        <input id="charInput" maxlength="1" placeholder="或输入单个字符">
+        <button id="btnApplyChar">应用</button>
+      </div>
+      <div class="row">
+        <select id="special"></select>
+        <button id="btnApplySpecial">应用</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>操作</h2>
+      <div class="row">
+        <button id="btnRead">读取映射</button>
+        <button id="btnReset" class="danger">恢复默认</button>
+      </div>
+      <p class="hint">每次修改都会立即写入 EEPROM，断电保留；写入时手柄会短暂停顿。</p>
+    </div>
+  </aside>
+</main>
+<section class="log">
+  <div class="logbar"><span>串口日志</span><button id="btnClear" class="ghost">清空</button></div>
+  <pre id="log"></pre>
+</section>
+<script>
+var ACTIONS = ["UP","DOWN","LEFT","RIGHT","A","B","X","Y","L","R","ZL","ZR","START","SELECT","HOME","SPARE"];
+var SPECIAL_KEYS = ["SPACE","ESC","ENTER","TAB","BACKSPACE","DELETE","INSERT","HOME","END","PAGEUP","PAGEDOWN","UPARROW","DOWNARROW","LEFTARROW","RIGHTARROW","SHIFT","CTRL","ALT","GUI","CAPSLOCK"];
+var EVENT_MAP = {" ":"SPACE","Escape":"ESC","Enter":"ENTER","Tab":"TAB","Backspace":"BACKSPACE","Delete":"DELETE","Insert":"INSERT","Home":"HOME","End":"END","PageUp":"PAGEUP","PageDown":"PAGEDOWN","ArrowUp":"UPARROW","ArrowDown":"DOWNARROW","ArrowLeft":"LEFTARROW","ArrowRight":"RIGHTARROW","Shift":"SHIFT","Control":"CTRL","Alt":"ALT","Meta":"GUI","CapsLock":"CAPSLOCK"};
+
+var port = null, reader = null, writer = null, connected = false;
+var map = new Array(ACTIONS.length).fill(null);
+var selected = -1, capturing = false, pending = null;
+
+var el = function (id) { return document.getElementById(id); };
+var statusEl = el("status"), gridEl = el("grid"), logEl = el("log"), noticeEl = el("notice");
+var selNameEl = el("selName"), selTipEl = el("selTip"), captureBox = el("captureBox");
+
+function log(msg, cls) {
+  var line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  logEl.appendChild(line);
+  while (logEl.childNodes.length > 400) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setStatus(text, cls) {
+  statusEl.textContent = text;
+  statusEl.className = "pill" + (cls ? " " + cls : "");
+}
+
+function showNotice(text) {
+  noticeEl.textContent = text;
+  noticeEl.className = text ? "notice on" : "notice";
+}
+
+function keyLabel(tok) {
+  if (tok === null) return "?";
+  if (tok.indexOf("0x") === 0) return "未设置";
+  if (tok === " ") return "SPACE";
+  if (tok === "\t") return "TAB";
+  if (tok.length === 1) return tok;
+  return tok;
+}
+
+function renderGrid() {
+  gridEl.innerHTML = "";
+  for (var i = 0; i < ACTIONS.length; i++) {
+    var d = document.createElement("div");
+    d.className = "slot" + (i === selected ? " sel" : "") + (i === selected && capturing ? " cap" : "");
+    d.innerHTML = '<div class="idx">' + i + '</div><div class="name">' + ACTIONS[i] + '</div><div class="key">' + keyLabel(map[i]) + '</div>';
+    (function (idx) { d.addEventListener("click", function () { selectSlot(idx); }); })(i);
+    gridEl.appendChild(d);
+  }
+}
+
+function selectSlot(i) {
+  selected = i;
+  selNameEl.textContent = i + " " + ACTIONS[i];
+  selTipEl.textContent = "点击下方按钮或直接按键盘赋值";
+  startCapture();
+  renderGrid();
+}
+
+function startCapture() {
+  capturing = true;
+  captureBox.className = "capture on";
+  renderGrid();
+}
+
+function stopCapture() {
+  capturing = false;
+  captureBox.className = "capture";
+  renderGrid();
+}
+
+function tokenFromEvent(e) {
+  if (e.key === undefined) return null;
+  if (EVENT_MAP[e.key]) return EVENT_MAP[e.key];
+  if (e.key.length === 1) return e.key;
+  return null;
+}
+
+function onKeyDown(e) {
+  if (!capturing) return;
+  var t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+  if (e.key === "Escape") { e.preventDefault(); stopCapture(); return; }
+  var tok = tokenFromEvent(e);
+  if (!tok) return;
+  e.preventDefault();
+  e.stopPropagation();
+  applyToken(tok);
+}
+
+function sendRaw(cmd) {
+  if (!writer) return Promise.resolve(false);
+  return writer.write(new TextEncoder().encode(cmd + "\n")).then(function () { return true; });
+}
+
+function sendCommand(cmd) {
+  return new Promise(function (resolve) {
+    if (!writer) { resolve("ERR not connected"); return; }
+    var timer = setTimeout(function () { pending = null; resolve("ERR timeout"); }, 1500);
+    pending = function (line) { clearTimeout(timer); pending = null; resolve(line); };
+    sendRaw(cmd).catch(function () { clearTimeout(timer); pending = null; resolve("ERR write failed"); });
+  });
+}
+
+function applyToken(tok) {
+  if (selected < 0) return;
+  if (pending) { log("上一条命令还没返回，稍等", "warn"); return; }
+  var idx = selected;
+  stopCapture();
+  if (!connected) {
+    map[idx] = tok;
+    renderGrid();
+    log("未连接设备，仅更新了页面显示", "warn");
+    return;
+  }
+  sendCommand("set " + idx + " " + tok).then(function (res) {
+    if (res.indexOf("OK") === 0) {
+      map[idx] = tok;
+      log(ACTIONS[idx] + " -> " + keyLabel(tok), "ok");
+    } else {
+      log(res, "bad");
+    }
+    renderGrid();
+  });
+}
+
+function handleLine(line) {
+  var m = line.match(/^(\d+)\s+([A-Z]+)\s+=\s+(.+?)\s*$/);
+  if (m) {
+    var idx = parseInt(m[1], 10);
+    var val = m[3];
+    if (idx >= 0 && idx < map.length) {
+      if (val.charAt(0) === "'" && val.length >= 3) map[idx] = val.charAt(1);
+      else map[idx] = val;
+      renderGrid();
+    }
+    return;
+  }
+  if (line.indexOf("OK") === 0 || line.indexOf("ERR") === 0) {
+    log(line, line.indexOf("OK") === 0 ? "ok" : "bad");
+    if (pending) pending(line);
+    return;
+  }
+  if (/^([0-9A-F]{2} ){5}/.test(line)) { log(line, "dim"); return; }
+  log(line, "dim");
+}
+
+async function readLoop() {
+  var decoder = new TextDecoderStream();
+  var closed = port.readable.pipeTo(decoder.writable).catch(function () {});
+  reader = decoder.readable.getReader();
+  var buf = "";
+  try {
+    while (true) {
+      var r = await reader.read();
+      if (r.done) break;
+      buf += r.value;
+      var at;
+      while ((at = buf.indexOf("\n")) >= 0) {
+        var line = buf.slice(0, at).replace(/\r$/, "").trim();
+        buf = buf.slice(at + 1);
+        if (line) handleLine(line);
+      }
+    }
+  } catch (err) {
+    log("串口读取中断: " + err.message, "bad");
+  }
+  await closed;
+}
+
+async function connect() {
+  if (!("serial" in navigator)) {
+    showNotice("当前浏览器不支持 Web Serial，请用 Chrome 或 Edge（Safari 不支持）。");
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    writer = port.writable.getWriter();
+    connected = true;
+    setStatus("已连接", "ok");
+    showNotice("");
+    el("btnConnect").disabled = true;
+    el("btnDisconnect").disabled = false;
+    var info = port.getInfo();
+    log("已连接 VID=0x" + (info.usbVendorId || 0).toString(16) + " PID=0x" + (info.usbProductId || 0).toString(16), "ok");
+    readLoop();
+    setTimeout(function () { sendRaw("show"); }, 250);
+  } catch (err) {
+    log("连接失败: " + err.message, "bad");
+    setStatus("未连接", "");
+  }
+}
+
+async function disconnect() {
+  connected = false;
+  try { if (reader) { await reader.cancel(); reader = null; } } catch (e) {}
+  try { if (writer) { writer.releaseLock(); writer = null; } } catch (e) {}
+  try { if (port) { await port.close(); port = null; } } catch (e) {}
+  setStatus("未连接", "");
+  el("btnConnect").disabled = false;
+  el("btnDisconnect").disabled = true;
+  log("已断开", "dim");
+}
+
+function readMap() {
+  if (!connected) { log("请先连接设备", "warn"); return; }
+  sendRaw("show");
+}
+
+function resetMap() {
+  if (!connected) { log("请先连接设备", "warn"); return; }
+  if (pending) { log("上一条命令还没返回，稍等", "warn"); return; }
+  sendCommand("reset").then(function (res) {
+    log(res, res.indexOf("OK") === 0 ? "ok" : "bad");
+    setTimeout(function () { sendRaw("show"); }, 300);
+  });
+}
+
+function init() {
+  for (var i = 0; i < SPECIAL_KEYS.length; i++) {
+    var o = document.createElement("option");
+    o.value = SPECIAL_KEYS[i];
+    o.textContent = SPECIAL_KEYS[i];
+    el("special").appendChild(o);
+  }
+  renderGrid();
+  window.addEventListener("keydown", onKeyDown, true);
+  el("btnConnect").addEventListener("click", connect);
+  el("btnDisconnect").addEventListener("click", disconnect);
+  el("btnRead").addEventListener("click", readMap);
+  el("btnReset").addEventListener("click", resetMap);
+  el("btnCancel").addEventListener("click", function () { stopCapture(); });
+  el("btnClear").addEventListener("click", function () { logEl.innerHTML = ""; });
+  el("btnApplyChar").addEventListener("click", function () {
+    var v = el("charInput").value;
+    if (!v) { log("先输入一个字符", "warn"); return; }
+    applyToken(v.charAt(0));
+    el("charInput").value = "";
+  });
+  el("btnApplySpecial").addEventListener("click", function () {
+    applyToken(el("special").value);
+  });
+  navigator.serial && navigator.serial.addEventListener("disconnect", function () {
+    if (connected) { log("设备已拔出", "bad"); disconnect(); }
+  });
+  if (!("serial" in navigator)) {
+    showNotice("当前浏览器不支持 Web Serial，请用 Chrome 或 Edge（Safari 不支持）；用 python3 -m http.server 打开本页。");
+  }
+}
+init();
+</script>
+</body>
+</html>
